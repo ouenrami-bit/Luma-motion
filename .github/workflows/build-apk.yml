@@ -4,9 +4,8 @@ name: Build Luma Motion APK
 on:
   workflow_dispatch:
   push:
-    paths:
-      - 'Luma-Motion-Alpha-0.1.zip'
-      - '.github/workflows/build-apk.yml'
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -27,27 +26,30 @@ jobs:
 
       - name: Setup Android
         uses: android-actions/setup-android@v4
-        with:
-          packages: 'platform-tools'
 
-      - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+      - name: Install Android SDK
+        run: |
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Extract project
-        run: unzip -q Luma-Motion-Alpha-0.1.zip
+        run: |
+          unzip -o Luma-Motion-Alpha-0.1.zip -d extracted
+          find extracted -name gradlew -type f
+
+      - name: Locate project
+        run: |
+          PROJECT_DIR=$(dirname "$(find extracted -name settings.gradle.kts -type f | head -n 1)")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
 
       - name: Build APK
-        working-directory: Luma-Motion
-        run: gradle --no-daemon assembleDebug
+        run: |
+          cd "$PROJECT_DIR"
+          gradle --no-daemon --stacktrace assembleDebug
 
       - name: Upload APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: Luma-Motion-APK
-          path: Luma-Motion/app/build/outputs/apk/debug/app-debug.apk
+          path: extracted/**/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
