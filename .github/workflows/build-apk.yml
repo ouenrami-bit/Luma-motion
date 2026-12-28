@@ -34,7 +34,6 @@ jobs:
       - name: Extract project
         run: |
           unzip -o Luma-Motion-Alpha-0.1.zip -d extracted
-          find extracted -name gradlew -type f
 
       - name: Locate project
         run: |
@@ -44,7 +43,7 @@ jobs:
       - name: Build APK
         run: |
           cd "$PROJECT_DIR"
-          gradle --no-daemon --stacktrace assembleDebug
+          gradle --no-daemon --stacktrace --warning-mode all assembleDebug
 
       - name: Upload APK
         if: success()
