@@ -15,40 +15,78 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Java
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install Android SDK
+      - name: Install Android SDK packages
         run: |
           sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          yes | sdkmanager --licenses || true
 
-      - name: Extract project
+      - name: Extract project ZIP
+        shell: bash
         run: |
-          unzip -o Luma-Motion-Alpha-0.1.zip -d extracted
+          set -euo pipefail
+          ZIP_FILE="$(find . -maxdepth 1 -type f -iname '*.zip' -print -quit)"
+          if [ -z "$ZIP_FILE" ]; then
+            echo "::error::No project ZIP found."
+            exit 1
+          fi
+          mkdir -p extracted
+          unzip -o "$ZIP_FILE" -d extracted
 
-      - name: Locate project
+      - name: Locate Android project
+        shell: bash
         run: |
-          PROJECT_DIR=$(dirname "$(find extracted -name settings.gradle.kts -type f | head -n 1)")
-          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+          set -euo pipefail
+          SETTINGS_FILE="$(find extracted -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "::error::Gradle settings file not found."
+            find extracted -maxdepth 4 -type f
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Build APK
+      - name: Build debug APK
+        shell: bash
         run: |
+          set -euo pipefail
           cd "$PROJECT_DIR"
-          gradle --no-daemon --stacktrace --warning-mode all assembleDebug
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew --no-daemon --stacktrace assembleDebug
+          else
+            echo "::warning::Gradle wrapper not found; using installed Gradle."
+            gradle --no-daemon --stacktrace assembleDebug
+          fi
 
-      - name: Upload APK
-        if: success()
+      - name: Collect APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_FILE="$(find "$PROJECT_DIR" -type f -path '*/build/outputs/apk/debug/*.apk' -name '*.apk' -print -quit)"
+          if [ -z "$APK_FILE" ]; then
+            echo "::error::APK was not generated."
+            exit 1
+          fi
+          mkdir -p build-output
+          cp "$APK_FILE" build-output/Luma-Motion-debug.apk
+          ls -lh build-output/Luma-Motion-debug.apk
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Luma-Motion-APK
-          path: extracted/**/app/build/outputs/apk/debug/app-debug.apk
+          path: build-output/Luma-Motion-debug.apk
           if-no-files-found: error
+          retention-days: 14
